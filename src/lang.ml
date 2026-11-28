@@ -14,6 +14,12 @@ type expr =
      | Var of var | Let of var * expr * expr
 
      (* TODO: Add pairs; functions; and recursive functions *)
+     | Pair of expr * expr
+     | First of expr
+     | Second of expr
+     | Fun of var * expr
+     | Rec of var * var * expr
+     | App of expr * expr
 
 
 (*
@@ -21,9 +27,12 @@ type expr =
   in : AST [[e]]
   out : true iff e is a value
 *)
-let is_val e = match e with 
-     Int _ -> true
+let rec is_val e = match e with 
+   | Int _ -> true
    | Bool _ -> true
+   | Fun _ -> true
+   | Rec _ -> true
+   | Pair (e1, e2) -> is_val e1 && is_val e2
    | _ -> false
 
 (*************************)
@@ -43,7 +52,13 @@ let rec subst (x, v, e) : expr =
   | Mult(e1,e2) -> Mult(subst(x,v,e1), subst(x,v,e2))
   | Equal(e1,e2) -> Equal(subst(x,v,e1), subst(x,v,e2))
   | If(e0,e1,e2) -> If(subst(x,v,e0), subst(x,v,e1), subst(x,v,e2))
-
+  | Pair(e1, e2) -> Pair(subst(x, v, e1), subst(x, v, e2))
+  | First(e1) -> First(subst(x, v, e1))
+  | Second(e1) -> Second(subst(x, v, e1))
+  | Fun(y, e1) -> if x = y then Fun(y, e1) else Fun(y, subst(x, v, e1))
+  | Rec(f, y, e1) -> if x = f || x = y then e else Rec(f, y, subst(x, v, e1))
+  | App(e1, e2) -> App(subst(x, v, e1), subst(x, v, e2))
+  
 type step_result = Step of expr | NotReducible
 (* 
    step : expr -> step_result
@@ -53,7 +68,7 @@ type step_result = Step of expr | NotReducible
 *)
 let rec step (e : expr) : step_result = 
    match e with
-   | Bool _ | Int _ -> NotReducible
+   | Bool _ | Int _ | Fun _ | Rec _ -> NotReducible
    | Not (Bool b) -> Step (Bool (not b))
    | Not e1 ->
       begin match step e1 with
@@ -123,6 +138,42 @@ let rec step (e : expr) : step_result =
       | Step e1' -> Step (Let(x,e1',e2))
       | NotReducible -> if is_val e1 then Step(subst(x,e1,e2)) else NotReducible
       end
+    | Pair(e1, e2) ->
+      begin match step e1 with
+      | Step e1' -> Step (Pair(e1', e2))
+      | NotReducible ->
+        if is_val e1 then
+          begin match step e2 with
+          | Step e2' -> Step (Pair(e1, e2'))
+          | NotReducible -> NotReducible
+          end
+        else NotReducible
+      end
+    | First (Pair (v1, v2)) when is_val v1 && is_val v2 -> Step v1
+    | First(e1) ->
+      begin match step e1 with
+      | Step e1' -> Step (First(e1'))
+      | NotReducible -> NotReducible
+      end
+    | Second (Pair (v1, v2)) when is_val v1 && is_val v2 -> Step v2
+    | Second(e1) ->
+      begin match step e1 with
+      | Step e1' -> Step (Second(e1'))
+      | NotReducible -> NotReducible
+      end
+    | App (Fun (x, e1), v2) when is_val v2 -> Step (subst(x, v2, e1))
+    | App (Rec (f, x, e1), v2) when is_val v2 -> Step (subst(f, Rec(f, x, e1), subst(x, v2, e1)))
+    | App (e1, e2) ->
+      begin match step e1 with
+      | Step e1' -> Step (App(e1', e2))
+      | NotReducible ->
+        if is_val e1 then
+          begin match step e2 with
+          | Step e2' -> Step (App(e1, e2'))
+          | NotReducible -> NotReducible
+          end
+        else NotReducible
+      end
 
 
 (*
@@ -144,6 +195,8 @@ let rec multistep e = match step e with
 
 type arith_type = INT | BOOL
 (* TODO: add pairs and function types *)
+   | PAIR of arith_type * arith_type
+   | FUN of arith_type * arith_type
 
 (* Define a type to represent finite maps/typing contexts *)
 type context = (var * arith_type) list
@@ -211,6 +264,29 @@ let rec type_of_expr (g, e) : arith_type option =
       else None
     | _, _, _ -> None
     end
+  | Pair(e1, e2) ->
+    begin match type_of_expr (g,e1), type_of_expr (g,e2) with
+    | Some t1, Some t2 -> Some (PAIR(t1, t2))
+    | _, _ -> None
+    end
+  | First(e1) ->
+    begin match type_of_expr (g,e1) with
+    | Some (PAIR(t1, _)) -> Some t1
+    | _ -> None
+    end
+  | Second(e1) ->
+    begin match type_of_expr (g,e1) with
+    | Some (PAIR(_, t2)) -> Some t2
+    | _ -> None
+    end
+  | Fun _ | Rec _ -> None 
+  | App(e1, e2) ->
+    begin match type_of_expr (g,e1), type_of_expr (g,e2) with
+    | Some (FUN(t1, t2)), Some t3 ->
+      if t1 = t3 then Some t2
+      else None
+    | _, _ -> None
+    end
 
 
 
@@ -227,6 +303,12 @@ let rec type_of_expr (g, e) : arith_type option =
 *)
 let rec string_of_expr e = match e with
   (* TODO: extend string_of_expr *)
+   | Pair(e1, e2) -> "(" ^ string_of_expr e1 ^ ", " ^ string_of_expr e2 ^ ")"
+   | First(e1) -> "first(" ^ string_of_expr e1 ^ ")"
+   | Second(e1) -> "second(" ^ string_of_expr e1 ^ ")"
+   | Fun(x, e1) -> "fun " ^ x ^ " -> " ^ string_of_expr e1
+   | Rec(f, x, e1) -> "rec " ^ f ^ " "^ x ^ " -> " ^ string_of_expr e1
+   | App(e1, e2) -> "(" ^ string_of_expr e1 ^ " " ^ string_of_expr e2 ^ ")"
    | Var x -> x
    | Let(x,e1,e2) -> "Let " ^ x ^ " = " ^ string_of_expr e1 ^ " In " ^ string_of_expr e2
    | Bool true -> "True"

@@ -75,27 +75,31 @@ In the `examples` directory I have included two sample CatML programs. You shoul
 
 ## How to interact with a CatML program
 
-TODO
+(im not entirely sure what this is asking, but this is how i have been checking that my program is working)
+- dune utop
+- open CatML;;
+- Main.run "examples/example.catml";;
+- Main.run "examples/factorial.catml";;
 
 
 # Reflection Questions
 
 1. If you worked as a group, list all the group members.
 
-TODO
+I worked by myself
 
 2. Did you use generative AI to assist you in implementing this project? If so, briefly explain how you used it and for which components.
 
-TODO
+I used AI to help me debug my projects, and to help explain concepts on menhir and ocamllex in problem 2. I also needed a bit of help navigating utop and dune, so I used AI to help with that as well.
 
 3. Did you make any design decisions that we should know about?
 
-TODO
+Main.run takes a filename and prints the value and its type. It also returns true on succesess, and false if any stage fails. Each stage also reports its own error messages. 
 
 4. Did you implement any of the extra credit features? Briefly summarize your work.
 
-TODO
+No
 
 5. Any feedback on the structure of this assignment?
 
-TODO
+I didn't hate it. Sometimes I was a bit confused on what file I should be working on for which problem, but other than that the structure of the assignment itself was pretty average compared to the previous homework assignments.
